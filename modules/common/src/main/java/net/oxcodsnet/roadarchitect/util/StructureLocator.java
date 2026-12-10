@@ -326,6 +326,24 @@ public final class StructureLocator {
                 continue;
             }
 
+            if (!allowChunkLoads) {
+                net.minecraft.world.level.chunk.ChunkAccess chunk = world.getChunk(
+                        c.pos.x, c.pos.z,
+                        net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_STARTS,
+                        false);
+                if (chunk == null) {
+                    DebugLog.info(LOGGER, "Skipping chunk load for candidate {} due to allowChunkLoads=false", c.pos);
+                    PipelineProfiler.increment("structure_locator.chunk_loads_skipped");
+                    // Не трогаем негативный кэш, чтобы кандидат мог быть проверен позже
+                    continue;
+                }
+                if (!resolveLoadedChunk(world, registry, accessor, c, chunk, seenXZ, found)) {
+                    neg.add(negKey);
+                    PipelineProfiler.increment("structure_locator.negative_cache_store");
+                }
+                continue;
+            }
+
             boolean needChunk = false;
             PipelineProfiler.recordValue("structure_locator.structures_per_candidate", c.structs.size());
             // Быстрый проход по presence
@@ -362,13 +380,6 @@ public final class StructureLocator {
                 continue;
             }
 
-            if (!allowChunkLoads) {
-                DebugLog.info(LOGGER, "Skipping chunk load for candidate {} due to allowChunkLoads=false", c.pos);
-                PipelineProfiler.increment("structure_locator.chunk_loads_skipped");
-                // Не трогаем негативный кэш, чтобы кандидат мог быть проверен позже
-                continue;
-            }
-
             // Единоразовая загрузка чанка до STRUCTURE_STARTS для всей группы
             PipelineProfiler.increment("structure_locator.chunk_load_requests");
             net.minecraft.world.level.chunk.ChunkAccess chunk;
@@ -377,31 +388,41 @@ public final class StructureLocator {
                         net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_STARTS);
             }
             PipelineProfiler.increment("structure_locator.chunk_loads_completed");
-            var secPos = SectionPos.bottomOf(chunk);
 
-            boolean any = false;
-            for (Holder<Structure> s : c.structs) {
-                StructureStart start = accessor.getStartForStructure(secPos, s.value(), chunk);
-                if (start != null && start.isValid()) {
-                    PipelineProfiler.increment("structure_locator.chunk_resolve_success");
-                    BlockPos hit = c.placement.getLocatePos(start.getChunkPos());
-                    long keyXZ = BlockPos.asLong(hit.getX(), 0, hit.getZ());
-                    if (seenXZ.add(keyXZ)) {
-                        ResourceLocation id = registry.getKey(s.value());
-                        found.add(Pair.of(new BlockPos(hit.getX(), CacheManager.getHeight(world, hit.getX(), hit.getZ()), hit.getZ()),
-                                id == null ? "unknown" : id.toString()));
-                        PipelineProfiler.increment("structure_locator.found_structures");
-                    }
-                    any = true;
-                }
-            }
-            if (!any) {
+            if (!resolveLoadedChunk(world, registry, accessor, c, chunk, seenXZ, found)) {
                 neg.add(negKey);
                 PipelineProfiler.increment("structure_locator.negative_cache_store");
             }
         }
 
         return found;
+    }
+
+    private static boolean resolveLoadedChunk(ServerLevel world,
+                                              Registry<Structure> registry,
+                                              StructureManager accessor,
+                                              Candidate c,
+                                              net.minecraft.world.level.chunk.ChunkAccess chunk,
+                                              LongOpenHashSet seenXZ,
+                                              List<Pair<BlockPos, String>> found) {
+        var secPos = SectionPos.bottomOf(chunk);
+        boolean any = false;
+        for (Holder<Structure> s : c.structs) {
+            StructureStart start = accessor.getStartForStructure(secPos, s.value(), chunk);
+            if (start != null && start.isValid()) {
+                PipelineProfiler.increment("structure_locator.chunk_resolve_success");
+                BlockPos hit = c.placement.getLocatePos(start.getChunkPos());
+                long keyXZ = BlockPos.asLong(hit.getX(), 0, hit.getZ());
+                if (seenXZ.add(keyXZ)) {
+                    ResourceLocation id = registry.getKey(s.value());
+                    found.add(Pair.of(new BlockPos(hit.getX(), CacheManager.getHeight(world, hit.getX(), hit.getZ()), hit.getZ()),
+                            id == null ? "unknown" : id.toString()));
+                    PipelineProfiler.increment("structure_locator.found_structures");
+                }
+                any = true;
+            }
+        }
+        return any;
     }
 
     /* ───────────────────────────── Negative cache ───────────────────────────── */

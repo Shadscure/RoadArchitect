@@ -49,13 +49,14 @@ public final class PipelineRunner {
             PipelineProfiler.increment("pipeline.run." + mode.name().toLowerCase(Locale.ROOT));
             setStage(PipelineStage.INITIALISATION);
             DebugLog.info(LOGGER, "Pipeline start: {}", mode.reason());
+            boolean allowChunkLoads = allowsChunkLoads(mode);
             switch (mode) {
 
                 case INIT -> {
                     setStage(PipelineStage.SCANNING_STRUCTURES);
                     try (PipelineProfiler.Section stage = PipelineProfiler.openSection("stage.structure_scan")) {
                         StructureScanManager.scan(world, mode.reason(), center,
-                                RoadArchitect.CONFIG.initScanRadius());
+                                RoadArchitect.CONFIG.initScanRadius(), allowChunkLoads);
                     }
 
                     setStage(PipelineStage.PATH_FINDING);
@@ -72,7 +73,7 @@ public final class PipelineRunner {
                     setStage(PipelineStage.SCANNING_STRUCTURES);
                     try (PipelineProfiler.Section stage = PipelineProfiler.openSection("stage.structure_scan")) {
                         StructureScanManager.scan(world, mode.reason(), center,
-                                RoadArchitect.CONFIG.chunkGenerateScanRadius());
+                                RoadArchitect.CONFIG.chunkGenerateScanRadius(), allowChunkLoads);
                     }
 
                     setStage(PipelineStage.PATH_FINDING);
@@ -92,6 +93,15 @@ public final class PipelineRunner {
             RUNNING.set(false);
             DebugLog.info(LOGGER, "Pipeline finished: {}", mode.reason());
         }
+    }
+
+    /**
+     * Only the one-time initial world scan may synchronously load ungenerated chunks.
+     * Live triggers (player join, periodic tick, chunk generation) must stay non-blocking
+     * to avoid stalling the server thread.
+     */
+    static boolean allowsChunkLoads(PipelineMode mode) {
+        return mode == PipelineMode.INIT;
     }
 
     public enum PipelineMode {

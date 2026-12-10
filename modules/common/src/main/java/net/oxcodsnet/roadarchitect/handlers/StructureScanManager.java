@@ -39,19 +39,7 @@ public class StructureScanManager {
      * @param overallRadius  grid half-size in chunks for planning pass
      */
     static void scan(ServerLevel world, String approach, BlockPos center, int overallRadius) {
-        int scanRadius = 1;
-        List<String> selectors = RoadArchitect.CONFIG.structureSelectors();
-        DebugLog.info(LOGGER, "[{}] Scan launch: overallRadius={}, scanRadius={}, selectors={}", approach, overallRadius, scanRadius, selectors);
-        PipelineProfiler.increment("structure_scan.invocations");
-        PipelineProfiler.recordValue("structure_scan.selector_count", selectors.size());
-        PipelineProfiler.recordValue("structure_scan.overall_radius", overallRadius);
-        PipelineProfiler.recordValue("structure_scan.scan_radius", scanRadius);
-        List<Pair<BlockPos, String>> found;
-        try (PipelineProfiler.Section section = PipelineProfiler.openSection("structure_scan.locator")) {
-            found = StructureLocator.scanGridAsync(world, center, overallRadius, scanRadius, selectors);
-        }
-        PipelineProfiler.recordValue("structure_scan.found", found.size());
-        DebugLog.info(LOGGER, "[{}] Scanning is completed. Found structures: {}", approach, found.size());
+        scan(world, approach, center, overallRadius, true);
     }
 
     /**
